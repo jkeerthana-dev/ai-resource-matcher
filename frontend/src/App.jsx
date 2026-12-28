@@ -1,0 +1,66 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Activity, ArrowRight, BrainCircuit, BriefcaseBusiness, Check, ChevronRight, CircleHelp, FileText, Filter, Mail, Plus, Search, Sparkles, Trash2, Users, X } from 'lucide-react';
+import api from './services/api';
+
+const initialJob = 'We are looking for a .NET developer with 4+ years of experience in C#, ASP.NET Core Web API, SQL Server, Azure and microservices. Experience with Docker and cloud deployments is preferred.';
+
+export default function App() {
+  const [employees, setEmployees] = useState([]);
+  const [job, setJob] = useState(initialJob);
+  const [matches, setMatches] = useState([]);
+  const [provider, setProvider] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState(null);
+  const [generated, setGenerated] = useState(null);
+  const [generating, setGenerating] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ name:'', email:'', designation:'.NET Developer', experienceYears:3, skills:'C#, ASP.NET Core, SQL Server', summary:'', isAvailable:true });
+  const [activeTab, setActiveTab] = useState('matching');
+
+  async function loadEmployees() { try { const { data } = await api.get('/Employees'); setEmployees(data); } catch { setError('Could not connect to the API. Start the backend and SQL Server, then refresh.'); } }
+  useEffect(() => { loadEmployees(); }, []);
+  const available = employees.filter(e => e.isAvailable).length;
+  const filtered = useMemo(() => employees.filter(e => `${e.name} ${e.designation} ${e.skills}`.toLowerCase().includes(query.toLowerCase())), [employees, query]);
+
+  async function runMatch() {
+    setBusy(true); setError(''); setMatches([]); setGenerated(null);
+    try { const { data } = await api.post('/TalentMatch/find-best-candidates', { jobDescription: job, top: 6 }); setMatches(data.matches); setProvider(data.provider); }
+    catch (e) { setError(e.response?.data?.message || 'Matching failed. Check that the API is running.'); }
+    finally { setBusy(false); }
+  }
+  async function generate(kind, employee) {
+    setGenerating(kind); setSelected(employee); setGenerated(null); setError('');
+    try { const endpoint = kind === 'profile' ? 'generate-profile' : 'generate-submission'; const { data } = await api.get(`/TalentMatch/${endpoint}/${employee.id}`); setGenerated({ ...data, kind }); }
+    catch (e) { setError(e.response?.data?.message || 'Content generation failed.'); }
+    finally { setGenerating(''); }
+  }
+  async function saveEmployee(e) {
+    e.preventDefault(); setError('');
+    try { await api.post('/Employees', { ...form, experienceYears: Number(form.experienceYears) }); setShowForm(false); setForm({ name:'', email:'', designation:'.NET Developer', experienceYears:3, skills:'C#, ASP.NET Core, SQL Server', summary:'', isAvailable:true }); await loadEmployees(); }
+    catch (err) { setError(err.response?.data?.message || 'Could not save employee.'); }
+  }
+  async function deleteEmployee(id) { if (!confirm('Delete this employee?')) return; try { await api.delete(`/Employees/${id}`); await loadEmployees(); setMatches(m => m.filter(x => x.employeeId !== id)); } catch { setError('Could not delete employee.'); } }
+
+  return <div className="app-shell">
+    <aside className="sidebar"><div className="brand"><div className="brand-mark"><BrainCircuit size={21}/></div><div><b>TalentFlow</b><small>RESOURCE INTELLIGENCE</small></div></div>
+      <div className="nav-label">WORKSPACE</div>
+      <button className={`nav-item ${activeTab==='matching'?'active':''}`} onClick={()=>setActiveTab('matching')}><Sparkles size={17}/> AI Talent Match</button>
+      <button className={`nav-item ${activeTab==='people'?'active':''}`} onClick={()=>setActiveTab('people')}><Users size={17}/> People directory</button>
+      <div className="sidebar-bottom"><div className="help-card"><CircleHelp size={17}/><b>Portfolio demo</b><p>Sample employee data is seeded automatically when the API starts.</p></div><div className="user-chip"><div className="avatar">RM</div><div><b>Resource Manager</b><small>Workspace admin</small></div></div></div>
+    </aside>
+    <main className="main-content"><header className="topbar"><div><span className="eyebrow">RESOURCE MANAGEMENT / AI WORKSPACE</span><h1>{activeTab==='matching'?'AI Talent Matching':'People Directory'}</h1></div><div className="top-right"><span className="status-dot"/> API workspace <span className="top-avatar">RM</span></div></header>
+      {error && <div className="alert"><span>{error}</span><button onClick={()=>setError('')}><X size={16}/></button></div>}
+      <section className="stats-grid"><Stat icon={<Users/>} label="Total employees" value={employees.length} hint="Across the directory"/><Stat icon={<Activity/>} label="Available resources" value={available} hint="Ready for allocation"/><Stat icon={<BriefcaseBusiness/>} label="Currently allocated" value={employees.length-available} hint="Not currently available"/><Stat icon={<Sparkles/>} label="AI matching" value="Ready" hint="Job description analysis" accent/></section>
+      {activeTab==='matching' ? <div className="workspace-grid"><section className="panel job-panel"><div className="panel-heading"><div><div className="section-kicker"><Sparkles size={14}/> AI MATCH ENGINE</div><h2>Find the right talent</h2><p>Describe the role. AI evaluates available employee profiles and ranks the closest matches.</p></div><span className="step-pill">01 / INPUT</span></div><label className="field-label" htmlFor="job">JOB DESCRIPTION</label><textarea id="job" value={job} onChange={e=>setJob(e.target.value)} placeholder="Paste the client's job description here..."/><div className="textarea-footer"><span>{job.trim().length} characters · Minimum 30</span><button className="text-button" onClick={()=>setJob(initialJob)}>Reset example</button></div><button className="primary-btn" disabled={busy || job.trim().length<30} onClick={runMatch}>{busy?<span className="spinner"/>:<Sparkles size={17}/>} {busy?'Analysing talent profiles':'Find best candidates'} <ArrowRight size={17}/></button><div className="privacy-note"><Check size={14}/> Candidate ranking uses available employee data only.</div></section>
+        <section className="panel results-panel"><div className="results-header"><div><div className="section-kicker">MATCH RESULTS</div><h2>Recommended candidates</h2></div>{matches.length>0&&<span className="result-count">{matches.length} FOUND</span>}</div>{matches.length===0?<div className="empty-state"><div className="empty-icon"><BrainCircuit size={28}/></div><h3>Ready when you are</h3><p>Submit a job description to see ranked candidate recommendations, skill gaps and match explanations.</p><div className="empty-steps"><span><i>1</i> Add requirement</span><ChevronRight size={14}/><span><i>2</i> Analyse profiles</span><ChevronRight size={14}/><span><i>3</i> Review matches</span></div></div>:<><div className="provider-note"><span className="ai-pulse"/> {provider==='OpenAI'?'AI-assisted assessment':'Keyword fallback assessment'} <span className="info-tip" title="Scores are advisory and should be reviewed by a human.">ⓘ</span></div><div className="candidate-list">{matches.map((m,i)=><Candidate key={m.employeeId} match={m} rank={i+1} onProfile={()=>generate('profile', employees.find(e=>e.id===m.employeeId) || {id:m.employeeId,name:m.name})} onEmail={()=>generate('email', employees.find(e=>e.id===m.employeeId) || {id:m.employeeId,name:m.name})}/>)}</div></>}</section></div> : <section className="panel directory-panel"><div className="directory-head"><div><div className="section-kicker">RESOURCE POOL</div><h2>Employee directory</h2><p>Manage sample profiles used by the matching engine.</p></div><button className="primary-btn compact" onClick={()=>setShowForm(true)}><Plus size={16}/> Add employee</button></div><div className="search-box"><Search size={17}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search by name, role or skill..."/><Filter size={16}/></div><div className="table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>EXPERIENCE</th><th>SKILLS</th><th>STATUS</th><th></th></tr></thead><tbody>{filtered.map(e=><tr key={e.id}><td><div className="person-cell"><div className="avatar">{e.name.split(' ').map(x=>x[0]).slice(0,2).join('')}</div><div><b>{e.name}</b><small>{e.designation}</small></div></div></td><td>{e.experienceYears} years</td><td><div className="skill-chips">{e.skills.split(',').slice(0,3).map(s=><span key={s}>{s.trim()}</span>)}</div></td><td><span className={`availability ${e.isAvailable?'available':'allocated'}`}>{e.isAvailable?'Available':'Allocated'}</span></td><td><button className="icon-btn danger" title="Delete employee" onClick={()=>deleteEmployee(e.id)}><Trash2 size={16}/></button></td></tr>)}</tbody></table>{filtered.length===0&&<div className="no-data">No employees match your search.</div>}</div></section>}
+      <footer>TalentFlow · AI Resource Matcher <span>Built with React · ASP.NET Core · SQL Server</span></footer>
+    </main>
+    {generated&&<div className="modal-backdrop" onClick={()=>setGenerated(null)}><div className="modal" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><div className="section-kicker"><Sparkles size={13}/> AI GENERATED CONTENT</div><h2>{generated.kind==='profile'?'Candidate profile':'Client submission email'}</h2><p>{selected?.name} · {generated.provider}</p></div><button className="icon-btn" onClick={()=>setGenerated(null)}><X/></button></div><pre className="generated-content">{generated.content}</pre><div className="modal-actions"><button className="secondary-btn" onClick={()=>navigator.clipboard.writeText(generated.content)}><FileText size={16}/> Copy content</button><button className="primary-btn compact" onClick={()=>setGenerated(null)}>Done <Check size={16}/></button></div></div></div>}
+    {showForm&&<div className="modal-backdrop" onClick={()=>setShowForm(false)}><form className="modal form-modal" onSubmit={saveEmployee} onClick={e=>e.stopPropagation()}><div className="modal-head"><div><div className="section-kicker">RESOURCE POOL</div><h2>Add employee</h2><p>New profiles are immediately available to the matching engine.</p></div><button type="button" className="icon-btn" onClick={()=>setShowForm(false)}><X/></button></div><div className="form-grid"><Field label="FULL NAME" value={form.name} onChange={v=>setForm({...form,name:v})} required/><Field label="EMAIL" type="email" value={form.email} onChange={v=>setForm({...form,email:v})} required/><Field label="DESIGNATION" value={form.designation} onChange={v=>setForm({...form,designation:v})} required/><Field label="YEARS OF EXPERIENCE" type="number" value={form.experienceYears} onChange={v=>setForm({...form,experienceYears:v})} required/><div className="form-field full"><label>SKILLS (COMMA SEPARATED)</label><input value={form.skills} onChange={e=>setForm({...form,skills:e.target.value})}/></div><div className="form-field full"><label>PROFILE SUMMARY</label><textarea value={form.summary} onChange={e=>setForm({...form,summary:e.target.value})}/></div><label className="check-label"><input type="checkbox" checked={form.isAvailable} onChange={e=>setForm({...form,isAvailable:e.target.checked})}/> Available for allocation</label></div><div className="modal-actions"><button type="button" className="secondary-btn" onClick={()=>setShowForm(false)}>Cancel</button><button className="primary-btn compact" type="submit">Save employee <Check size={16}/></button></div></form></div>}
+  </div>;
+}
+function Stat({icon,label,value,hint,accent}){return <div className={`stat-card ${accent?'stat-accent':''}`}><div className="stat-top"><span>{label}</span><i>{icon}</i></div><strong>{value}</strong><small>{hint}</small></div>}
+function Candidate({match:m,rank,onProfile,onEmail}){const score=Math.round(m.matchPercentage);return <article className="candidate-card"><div className="candidate-top"><div className="rank">#{rank}</div><div className="candidate-info"><b>{m.name}</b><small>{m.designation} · {m.experienceYears} years experience</small></div><div className="score"><strong>{score}%</strong><small>MATCH</small></div></div><div className="score-track"><div style={{width:`${score}%`}}/></div><p className="match-reason">{m.matchReason}</p><div className="match-skills"><div><small>MATCHED SKILLS</small><div className="skill-chips">{m.matchedSkills.length?m.matchedSkills.map(s=><span className="matched" key={s}>{s}</span>):<span>None identified</span>}</div></div>{m.missingSkills.length>0&&<div><small>SKILL GAPS / JD TERMS</small><div className="skill-chips">{m.missingSkills.slice(0,4).map(s=><span className="missing" key={s}>{s}</span>)}</div></div>}</div><div className="candidate-actions"><button onClick={onProfile}><FileText size={14}/> Generate profile</button><button onClick={onEmail}><Mail size={14}/> Draft submission</button></div></article>}
+function Field({label,value,onChange,type='text',required}){return <div className="form-field"><label>{label}</label><input type={type} value={value} onChange={e=>onChange(e.target.value)} required={required}/></div>}
